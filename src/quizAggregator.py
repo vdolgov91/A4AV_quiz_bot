@@ -266,6 +266,7 @@ def scrape_einstein_party(quizSoup, orgName, orgTag, dateParams):
 
     return games, organizatorErrors
 
+
 def scrape_liga_indigo(quizSoup, orgName, orgTag, dateParams, localHTMLs=None):
     """
     Функция которая скрейпит информацию с сайта Лига Индиго и возвращает список квизов и возникших ошибок.
@@ -508,12 +509,22 @@ def scrape_quiz_please(orgLink, orgName, orgTag, dateParams):
                 # извлекаем название площадки проведения квиза
                 qpBar = curElement.find_element(By.CSS_SELECTOR,
                                                 "div > div.game-card__location > div:nth-child(1) > div > p.game-card__location-text__title").text.strip()
+                qpBarLocation = curElement.find_element(By.CSS_SELECTOR,
+                                                "div > div.game-card__location > div:nth-child(1) > div > p.game-card__location-text__subtitle").text.strip()
                 # Информация о баре хранится в формате 'Бар-ресторан Друзья Информация о площадке', так как название бара лежит в самом элементе,
                 # а слова "Информация о площадке" лежат в его дочернем элементе. А text возвращает весь текст внутри элемента и его детей.
                 # Так как текст "Информация о площадке - стабильный, не будем делать сложную схему по удалению текста дочернего элемента, а вырежем просто"
                 if 'Информация о площадке' in qpBar:
                     index_to_strip_bar = len(qpBar) - len("Информация о площадке") - 1
                     qpBar = qpBar[0:index_to_strip_bar]
+
+                    # чтобы отличать бары Друзья на м. Студенческой и м. пл. Ленина, смотрим их адреса в qpBarLocation
+                    if 'друзья' in qpBar.lower():
+                        if 'маркса' in qpBarLocation.lower():
+                            qpBar = 'Друзья (Студенческая)'
+                        elif 'вокзальная' in qpBarLocation.lower():
+                            qpBar = 'Друзья (пл. Ленина)'
+
 
                 qpStartTime = curElement.find_element(By.CSS_SELECTOR,
                                                       "div > div.game-card__location > div:nth-child(2) > p").text.strip()
@@ -562,7 +573,7 @@ def scrape_quiz_please(orgLink, orgName, orgTag, dateParams):
                     games[orgTag + str(i)]['date'] = quizDT
                     games[orgTag + str(i)]['bar'] = qpBar
                     games[orgTag + str(i)]['tag'] = qpGameTag
-                    logger.debug(f'TEST QP AVAILABILITY: {qpGameName}: {qpPlacesLeft}')
+                    # logger.debug(f'TEST QP AVAILABILITY: {qpGameName}: {qpPlacesLeft}')
                     if 'резерв' in qpPlacesLeft.lower():
                         games[orgTag + str(i)]['availability'] = 'Резерв'
             # нажимаем кнопку перехода на следующую страницу
@@ -710,6 +721,20 @@ def scrape_wow_quiz(orgLink, orgName, orgTag, dateParams):
             # извлекаем название площадки проведения квиза в формате "Три Лося"
             wowBar = child.find_element(By.CLASS_NAME, "schedule-card__bar")
             wowBar = wowBar.text
+
+            # для определения филиала сетевых заведений (Друзья, Шашлыкoff) проверяем адрес
+            wowBarLocation = child.find_element(By.CLASS_NAME, "schedule-card__bar-address")
+            wowBarLocation = wowBarLocation.text
+
+            if 'друзья' in wowBar.lower():
+                if 'маркса' in wowBarLocation.lower():
+                    wowBar = 'Друзья (Студенческая)'
+                elif 'вокзальная' in wowBarLocation.lower():
+                    wowBar = 'Друзья (пл. Ленина)'
+
+            if 'шашлыкоff' in wowBar.lower():
+                if 'маркса' in wowBarLocation.lower():
+                    wowBar = 'Шашлыкоff (Карла Маркса)'
 
             # извлекаем наличие мест на игру вида "Места есть"/ "Резерв"
             wowAvailability = child.find_element(By.CLASS_NAME, "schedule-card__status")
