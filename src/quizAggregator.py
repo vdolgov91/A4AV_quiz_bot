@@ -482,110 +482,72 @@ def scrape_quiz_please(orgLink, orgName, orgTag, dateParams):
         # ждем чтобы подгрузился изначальный список квизов
         import time
         time.sleep(5)
-        logger.debug("Прождали 5 сек после открытия браузера")
 
-        # Скрейпим страницу, затем ищем кнопку следующая страница
-        for i in range(2):
-            # получаем массив с расписанием каждой игры и проходим по нему
-            schedule_element = driver.find_element(By.CSS_SELECTOR,
-                                                   "div > div > div > div > div:nth-child(2) > div > div > div.content-block > div.card-container ")
-            qpElements = schedule_element.find_elements(By.XPATH, "./*")
-            for i, curElement in enumerate(qpElements):
-                # извлекаем дату проведения квиза вида "12 июня, Воскресенье"
-                qpDateTime = curElement.find_element(By.CSS_SELECTOR, "div > p.game-card__date").text.strip()
-                # извлекаем название игры
-                qpGameNameAndNumParent = curElement.find_element(By.CSS_SELECTOR, "div > div.game-card__name-wrapper")
-                qpGameNameAndNumChildren = qpGameNameAndNumParent.find_elements(By.XPATH, "./*")
-                qpGameName = qpGameNameAndNumChildren[0].text.strip()
-                # у игр вида "ОТКРЫТИЕ ЛЕТНЕГО СЕЗОНА NSK" нет элемента с номером
-                try:
-                    qpGameNumber = qpGameNameAndNumChildren[1].text.strip()
-                except Exception:
-                    qpGameNumber = ''
+        # находим элемент с расписанием (2026-12)
+        schedule_element = driver.find_element(By.CSS_SELECTOR,
+                                       "#__nuxt > div > div > div > main > div > section > div.schedule-list")
 
-                # по названию игры добаляем тэг с тематикой
-                qpGameTag = assign_themes_to_quiz(qpGameName, orgName)
+        # выбираем этот элемент и проскролливаем страницу до конца
+        ActionChains(driver).move_to_element(schedule_element).click().perform()
 
-                # извлекаем название площадки проведения квиза
-                qpBar = curElement.find_element(By.CSS_SELECTOR,
-                                                "div > div.game-card__location > div:nth-child(1) > div > p.game-card__location-text__title").text.strip()
-                qpBarLocation = curElement.find_element(By.CSS_SELECTOR,
-                                                "div > div.game-card__location > div:nth-child(1) > div > p.game-card__location-text__subtitle").text.strip()
-                # Информация о баре хранится в формате 'Бар-ресторан Друзья Информация о площадке', так как название бара лежит в самом элементе,
-                # а слова "Информация о площадке" лежат в его дочернем элементе. А text возвращает весь текст внутри элемента и его детей.
-                # Так как текст "Информация о площадке - стабильный, не будем делать сложную схему по удалению текста дочернего элемента, а вырежем просто"
-                if 'Информация о площадке' in qpBar:
-                    index_to_strip_bar = len(qpBar) - len("Информация о площадке") - 1
-                    qpBar = qpBar[0:index_to_strip_bar]
+        # Прокрутка колёсиком (знак минус — вниз)
+        for _ in range(20):
+            ActionChains(driver).scroll_by_amount(0, 500).perform()
+            time.sleep(0.3)
 
-                    # чтобы отличать бары Друзья на м. Студенческой и м. пл. Ленина, смотрим их адреса в qpBarLocation
-                    if 'друзья' in qpBar.lower():
-                        if 'маркса' in qpBarLocation.lower():
-                            qpBar = 'Друзья (Студенческая)'
-                        elif 'вокзальная' in qpBarLocation.lower():
-                            qpBar = 'Друзья (пл. Ленина)'
+        # находим все элементы с карточкой игры
+        qpElements = driver.find_elements(By.CLASS_NAME, "game-card-v2")
+        for i, curElement in enumerate(qpElements):
+            # извлекаем дату проведения квиза вида "2026-12-01"
+            qpDateTime = curElement.find_element(By.CSS_SELECTOR, "time.game-card-v2__date").get_attribute("datetime")
+            # извлекаем название игры
+            qpGameName = curElement.find_element(By.CSS_SELECTOR, "h3.game-card-v2__title a").text.strip()
 
+            # по названию игры добаляем тэг с тематикой
+            qpGameTag = assign_themes_to_quiz(qpGameName, orgName)
 
-                qpStartTime = curElement.find_element(By.CSS_SELECTOR,
-                                                      "div > div.game-card__location > div:nth-child(2) > p").text.strip()
-                # у Квиз Плиз время начали игры пишется в формате "в 20:00", поэтому 2 первых символа отрезаем
-                qpStartTime = qpStartTime[2:]
-                qpHour = int(qpStartTime[:2])
-                qpMinute = int(qpStartTime[3:])
+            # извлекаем название площадки проведения квиза
+            qpBar = curElement.find_element(By.CSS_SELECTOR, "span.game-card-v2__venue-name").text.strip()
+            qpBarLocation = curElement.find_element(By.CSS_SELECTOR, "span.game-card-v2__address").text.strip()
 
-                # извлекаем наличие мест на игру вида: "Нет мест! Но можно записаться в резерв"/ "Осталось мало мест"
-                # информация о том что места есть и о том что запись резерв хранится в разных элементах, запрашиваем их
-                # поочередно
-                qpPlacesLeft = curElement.find_elements(By.CSS_SELECTOR, 'div > div.game-card__bottom > div.game-card__sold > p')
-                if len(qpPlacesLeft) > 0:
-                    qpPlacesLeft = qpPlacesLeft[0].text.strip()
-                else:
-                    qpPlacesLeft = curElement.find_elements(By.CSS_SELECTOR, 'div > div.schedule-block-bottom.w-clearfix > '
-                                                                             'div.game-status.schedule-end.w-clearfix > div')
-                    if len(qpPlacesLeft) > 0:
-                        qpPlacesLeft = qpPlacesLeft[0].text.strip()
-                qpPlacesLeft = str(qpPlacesLeft)
+            # чтобы отличать бары Друзья на м. Студенческой и м. пл. Ленина, смотрим их адреса в qpBarLocation
+            if 'друзья' in qpBar.lower():
+                if 'маркса' in qpBarLocation.lower():
+                    qpBar = 'Друзья (Студенческая)'
+                elif 'вокзальная' in qpBarLocation.lower():
+                    qpBar = 'Друзья (пл. Ленина)'
 
-                # преобразовываем дату проведения квиза в нужный формат
-                # regexp для даты в формате '12 июня, Воскресенье'
-                qpDateRegEx = re.compile(r'''
-                                        ^(\d|\d\d)\s    # одна или две цифры в начале строки, после пробел
-                                        ([А-Яа-я]+),\s  # месяц, после него запятая пробел
-                                        ([А-Яа-я]+)$    # день недели
-                                        ''', re.VERBOSE)
-                mo = qpDateRegEx.search(qpDateTime)
-                qpDay, qpMonth, qpDOW = mo.groups()
+            # берём последний span — там всегда время
+            qpStartTime = curElement.find_element(By.XPATH,
+                                                  ".//p[contains(@class,'game-card-v2__when')]/span[last()]").text.strip()
+            qpHour = int(qpStartTime[:2])
+            qpMinute = int(qpStartTime[3:])
 
-                # преобразуем текстовое название месяца в цифру с помощью словаря MONTH_DICT
-                qpMonth = MONTH_DICT[qpMonth]
+            # извлекаем наличие мест на игру вида: "Записаться"/ "Резерв"
+            qpRegisterButton = curElement.find_elements(By.CSS_SELECTOR, "button.game-card-v2__cta")
 
-                # если сейчас декабрь, а расписание содержит январские квизы, то для них указываем в дате следующий год
-                if curMonth == 12 and qpMonth == 1:
-                    quizDT = datetime.datetime(nextYear, qpMonth, int(qpDay), qpHour, qpMinute)
-                else:
-                    quizDT = datetime.datetime(curYear, qpMonth, int(qpDay), qpHour, qpMinute)
+            if qpRegisterButton:
+                # обычная игра: есть кнопка записи
+                qpPlacesLeft = qpRegisterButton[0].find_elements(By.CSS_SELECTOR, "span.ticket-v2__action")[0].text.strip()
+            else:
+                # игра по приглашениям: кнопки записи нет;
+                qpPlacesLeft = curElement.find_elements(By.CSS_SELECTOR, "span.game-card-v2__tag")[0].text.strip()
 
-                # исключаем из выборки заведомо неподходящие квизы: где нет мест, по инвайтам, квиз уже прошел
-                # из остального формируем словарь games
-                if quizDT >= curDT and 'Резерв заполнен' not in qpPlacesLeft:
-                    games[orgTag + str(i)] = {}
-                    games[orgTag + str(i)]['game'] = qpGameName + ' ' + qpGameNumber
-                    games[orgTag + str(i)]['date'] = quizDT
-                    games[orgTag + str(i)]['bar'] = qpBar
-                    games[orgTag + str(i)]['tag'] = qpGameTag
-                    # logger.debug(f'TEST QP AVAILABILITY: {qpGameName}: {qpPlacesLeft}')
-                    if 'резерв' in qpPlacesLeft.lower():
-                        games[orgTag + str(i)]['availability'] = 'Резерв'
-            # нажимаем кнопку перехода на следующую страницу
-            try:
-                nextPageButton = driver.find_element(By.CSS_SELECTOR, "button.game-pagination__button.next")
-                ActionChains(driver).move_to_element(nextPageButton).click().perform()
-                time.sleep(2)
-                i += 1
-            except NoSuchElementException:
-                break
-            except Exception as e:
-                logger.debug(f'scrape_quiz_please. Exception while trying to push the next page button: {e}')
+            # преобразовываем дату проведения квиза в нужный формат
+            quizDT = datetime.datetime.strptime(f"{qpDateTime} {qpStartTime}", "%Y-%m-%d %H:%M")
+
+            # исключаем из выборки заведомо неподходящие квизы: где нет мест, по инвайтам, квиз уже прошел
+            # из остального формируем словарь games
+            if quizDT >= curDT and 'Резерв заполнен' not in qpPlacesLeft:
+                games[orgTag + str(i)] = {}
+                games[orgTag + str(i)]['game'] = qpGameName
+                games[orgTag + str(i)]['date'] = quizDT
+                games[orgTag + str(i)]['bar'] = qpBar
+                games[orgTag + str(i)]['tag'] = qpGameTag
+                # logger.debug(f'TEST QP AVAILABILITY: {qpGameName}: {qpPlacesLeft}')
+                if 'резерв' in qpPlacesLeft.lower():
+                    games[orgTag + str(i)]['availability'] = 'Резерв'
+
 
     except Exception as err:
         # если при скрэйпиге произошла ошибка, то сохраняем ее в organizatorsErrors
