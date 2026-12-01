@@ -693,7 +693,7 @@ def scrape_wow_quiz(orgLink, orgName, orgTag, dateParams):
                 logger.debug(f'scrape_wow_quiz. Exception while trying to push the button: {e}')
 
         # находим элемент с расписанием всех квизов, внутри него находим элементы с информацией по каждому квизу
-        parentElement = driver.find_element(By.CSS_SELECTOR, "#schedule > div.schedule__list")
+        parentElement = driver.find_element(By.CSS_SELECTOR, "#schedule > div.schedule-filter-layout > div.schedule__list")
         quizList = parentElement.find_elements(By.CLASS_NAME, "schedule-card")
 
         for n, child in enumerate(quizList):
